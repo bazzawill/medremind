@@ -6,7 +6,10 @@ import androidx.lifecycle.viewModelScope
 import com.medremind.app.MedRemindApplication
 import com.medremind.app.data.local.DoseLogEntity
 import com.medremind.app.data.local.MedicationWithSchedules
+import com.medremind.app.data.local.PbsCatalogMetadata
 import com.medremind.app.data.local.ReminderSettings
+import com.medremind.app.data.pbs.PbsMedicationSuggestion
+import com.medremind.app.data.pbs.PbsSyncUiState
 import com.medremind.app.data.repository.ScheduleDraft
 import com.medremind.app.data.repository.ScheduledDoseItem
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,6 +72,22 @@ class MedRemindViewModel(
         )
 
     val settings: StateFlow<ReminderSettings> = app.preferences.settings
+
+    val pbsCatalogMetadata: StateFlow<PbsCatalogMetadata> = app.pbsCatalogRepository.metadata
+
+    val pbsSyncState: StateFlow<PbsSyncUiState> = app.pbsCatalogRepository.syncState
+
+    suspend fun searchPbsMedications(query: String): List<PbsMedicationSuggestion> =
+        app.pbsCatalogRepository.searchSuggestions(query)
+
+    suspend fun getPbsStrengths(drugName: String, brandName: String?): List<String> =
+        app.pbsCatalogRepository.getStrengthSuggestions(drugName, brandName)
+
+    fun refreshPbsCatalog() {
+        viewModelScope.launch {
+            app.pbsCatalogRepository.forceSync()
+        }
+    }
 
     fun markDoseTaken(item: ScheduledDoseItem) {
         viewModelScope.launch {

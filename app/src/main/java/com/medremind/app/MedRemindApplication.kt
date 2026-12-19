@@ -4,6 +4,8 @@ import android.app.Application
 import com.medremind.app.alarm.DoseAlarmScheduler
 import com.medremind.app.data.local.AppPreferences
 import com.medremind.app.data.local.MedRemindDatabase
+import com.medremind.app.data.pbs.PbsApiClient
+import com.medremind.app.data.pbs.PbsCatalogRepository
 import com.medremind.app.data.repository.MedicationRepository
 import com.medremind.app.notification.DoseNotificationManager
 import com.medremind.app.wear.WearSyncManager
@@ -34,6 +36,9 @@ class MedRemindApplication : Application() {
     lateinit var repository: MedicationRepository
         private set
 
+    lateinit var pbsCatalogRepository: PbsCatalogRepository
+        private set
+
     override fun onCreate() {
         super.onCreate()
 
@@ -54,9 +59,19 @@ class MedRemindApplication : Application() {
             onStateChanged = { wearSyncManager.syncTodayDoses() }
         )
 
+        pbsCatalogRepository = PbsCatalogRepository(
+            dao = database.pbsMedicationDao(),
+            apiClient = PbsApiClient(),
+            preferences = preferences
+        )
+
         applicationScope.launch {
             repository.rescheduleAllActiveAlarms()
             wearSyncManager.syncTodayDoses()
+        }
+
+        applicationScope.launch {
+            pbsCatalogRepository.syncIfStale()
         }
     }
 }

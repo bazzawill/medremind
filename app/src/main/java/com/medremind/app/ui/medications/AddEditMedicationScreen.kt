@@ -26,11 +26,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.InputChip
@@ -54,6 +59,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,12 +67,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.medremind.app.data.local.MedicationWithSchedules
+import com.medremind.app.data.pbs.PbsMedicationSuggestion
 import com.medremind.app.data.repository.ScheduleDraft
 import com.medremind.app.ui.theme.MedicationColorPalette
 import com.medremind.shared.model.ScheduleType
 import com.medremind.shared.schedule.DayOfWeekMask
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -78,7 +88,10 @@ import java.util.Locale
 fun AddEditMedicationScreen(
     medicationId: Long?,
     defaultRepeatMinutes: Int,
+    pbsCatalogCount: Int,
     loadMedication: suspend (Long) -> MedicationWithSchedules?,
+    searchPbsMedications: suspend (String) -> List<PbsMedicationSuggestion>,
+    getPbsStrengths: suspend (drugName: String, brandName: String?) -> List<String>,
     onSave: (
         existingId: Long?,
         name: String,
@@ -92,6 +105,7 @@ fun AddEditMedicationScreen(
     onBack: () -> Unit
 ) {
     val isEditing = medicationId != null && medicationId > 0L
+    val scope = rememberCoroutineScope()
 
     var name by remember { mutableStateOf("") }
     var dosage by remember { mutableStateOf("") }
@@ -109,10 +123,17 @@ fun AddEditMedicationScreen(
     var showTimePicker by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
+    // PBS Autocomplete & Strength suggestion state
+    var pbsSuggestions by remember { mutableStateOf<List<PbsMedicationSuggestion>>(emptyList()) }
+    var suppressSuggestions by remember { mutableStateOf(isEditing) }
+    var suggestedStrengths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var suggestedRoute by remember { mutableStateOf("") }
+
     LaunchedEffect(medicationId) {
-        if (isEditing && medicationId != null) {
+        if (medicationId != null && medicationId > 0L) {
             val loaded = loadMedication(medicationId)
             if (loaded != null) {
+                suppressSuggestions = true
                 name = loaded.medication.name
                 dosage = loaded.medication.dosage
                 instructions = loaded.medication.instructions
@@ -140,6 +161,15 @@ fun AddEditMedicationScreen(
                 }
             }
         }
+    }
+
+    LaunchedEffect(name, suppressSuggestions, pbsCatalogCount) {
+        if (suppressSuggestions || name.trim().length < 2) {
+            pbsSuggestions = emptyList()
+            return@LaunchedEffect
+        }
+        delay(150L)
+        pbsSuggestions = searchPbsMedications(name)
     }
 
     if (showTimePicker) {
@@ -197,26 +227,182 @@ fun AddEditMedicationScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                    validationError = null
-                },
-                label = { Text("Medication Name *") },
-                placeholder = { Text("e.g., Metformin, Vitamin D3") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = {
+                        name = it
+                        suppressSuggestions = false
+                        validationError = null
+                        if (it.isBlank()) {
+                            suggestedStrengths = emptyList()
+                            suggestedRoute = ""
+                        }
+                    },
+                    label = { Text("Medication Name *") },
+                    placeholder = {
+                        Text(
+                            if (pbsCatalogCount > 0) {
+                                "Search PBS meds (e.g., Metformin, Diabex) or type custom"
+                            } else {
+                                "e.g., Metformin, Vitamin D3"
+                            }
+                        )
+                    },
+                    trailingIcon = if (pbsCatalogCount > 0) {
+                        {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "PBS search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-            OutlinedTextField(
-                value = dosage,
-                onValueChange = { dosage = it },
-                label = { Text("Dosage / Strength") },
-                placeholder = { Text("e.g., 500 mg, 1 tablet") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+                if (pbsSuggestions.isNotEmpty()) {
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "PBS Australia Suggestions",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                IconButton(
+                                    onClick = {
+                                        suppressSuggestions = true
+                                        pbsSuggestions = emptyList()
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Dismiss suggestions",
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider()
+                            pbsSuggestions.take(6).forEachIndexed { index, suggestion ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            suppressSuggestions = true
+                                            pbsSuggestions = emptyList()
+                                            name = suggestion.autofillName
+                                            suggestedRoute = suggestion.route
+                                            validationError = null
+                                            scope.launch {
+                                                val forms = getPbsStrengths(
+                                                    suggestion.drugName,
+                                                    suggestion.brandName
+                                                )
+                                                suggestedStrengths = forms
+                                                if (forms.size == 1 && dosage.isBlank()) {
+                                                    dosage = forms.first()
+                                                }
+                                            }
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Medication,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = suggestion.displayTitle,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (suggestion.subtitle.isNotBlank()) {
+                                            Text(
+                                                text = suggestion.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                                if (index < minOf(pbsSuggestions.size, 6) - 1) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = dosage,
+                    onValueChange = { dosage = it },
+                    label = { Text("Dosage / Strength") },
+                    placeholder = { Text("e.g., Tablet 500 mg, 1 tablet") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (suggestedStrengths.isNotEmpty()) {
+                    val headerText = if (suggestedRoute.isNotBlank()) {
+                        "Suggested PBS strengths ($suggestedRoute) — tap to fill:"
+                    } else {
+                        "Suggested PBS strengths — tap to fill:"
+                    }
+                    Text(
+                        text = headerText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        suggestedStrengths.take(12).forEach { form ->
+                            FilterChip(
+                                selected = dosage.equals(form, ignoreCase = true),
+                                onClick = { dosage = form },
+                                label = {
+                                    Text(
+                                        text = form,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            )
+                        }
+                    }
+                }
+            }
 
             OutlinedTextField(
                 value = instructions,

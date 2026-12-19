@@ -50,6 +50,8 @@ fun MedRemindApp(viewModel: MedRemindViewModel) {
     val medications by viewModel.medications.collectAsStateWithLifecycle()
     val recentLogs by viewModel.recentLogs.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val pbsMetadata by viewModel.pbsCatalogMetadata.collectAsStateWithLifecycle()
+    val pbsSyncState by viewModel.pbsSyncState.collectAsStateWithLifecycle()
 
     val tabs = listOf(
         BottomTab.Today,
@@ -122,12 +124,15 @@ fun MedRemindApp(viewModel: MedRemindViewModel) {
             composable(BottomTab.Settings.route) {
                 SettingsScreen(
                     settings = settings,
+                    pbsMetadata = pbsMetadata,
+                    pbsSyncState = pbsSyncState,
                     hasNotificationPermission = viewModel::hasNotificationPermission,
                     canScheduleExactAlarms = viewModel::canScheduleExactAlarms,
                     onDefaultRepeatMinutesChanged = viewModel::updateDefaultRepeatMinutes,
                     onMaxReminderHoursChanged = viewModel::updateMaxReminderHours,
                     onSendTestNotification = viewModel::sendTestNotification,
-                    onSyncWatchNow = viewModel::syncWatchNow
+                    onSyncWatchNow = viewModel::syncWatchNow,
+                    onRefreshPbsCatalog = viewModel::refreshPbsCatalog
                 )
             }
 
@@ -135,7 +140,10 @@ fun MedRemindApp(viewModel: MedRemindViewModel) {
                 AddEditMedicationScreen(
                     medicationId = null,
                     defaultRepeatMinutes = settings.defaultRepeatIntervalMinutes,
+                    pbsCatalogCount = pbsMetadata.itemCount,
                     loadMedication = viewModel::loadMedication,
+                    searchPbsMedications = viewModel::searchPbsMedications,
+                    getPbsStrengths = viewModel::getPbsStrengths,
                     onSave = { existingId, name, dosage, instructions, colorHex, repeatMinutes, isActive, schedules ->
                         viewModel.saveMedication(
                             existingId = existingId,
@@ -161,7 +169,10 @@ fun MedRemindApp(viewModel: MedRemindViewModel) {
                 AddEditMedicationScreen(
                     medicationId = medId,
                     defaultRepeatMinutes = settings.defaultRepeatIntervalMinutes,
+                    pbsCatalogCount = pbsMetadata.itemCount,
                     loadMedication = viewModel::loadMedication,
+                    searchPbsMedications = viewModel::searchPbsMedications,
+                    getPbsStrengths = viewModel::getPbsStrengths,
                     onSave = { existingId, name, dosage, instructions, colorHex, repeatMinutes, isActive, schedules ->
                         viewModel.saveMedication(
                             existingId = existingId,

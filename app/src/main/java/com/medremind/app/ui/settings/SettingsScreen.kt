@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,12 +23,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.LocalPharmacy
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -47,18 +51,27 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.medremind.app.data.local.PbsCatalogMetadata
 import com.medremind.app.data.local.ReminderSettings
+import com.medremind.app.data.pbs.PbsSyncUiState
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: ReminderSettings,
+    pbsMetadata: PbsCatalogMetadata,
+    pbsSyncState: PbsSyncUiState,
     hasNotificationPermission: () -> Boolean,
     canScheduleExactAlarms: () -> Boolean,
     onDefaultRepeatMinutesChanged: (Int) -> Unit,
     onMaxReminderHoursChanged: (Int) -> Unit,
     onSendTestNotification: () -> Unit,
-    onSyncWatchNow: () -> Unit
+    onSyncWatchNow: () -> Unit,
+    onRefreshPbsCatalog: () -> Unit
 ) {
     val context = LocalContext.current
     var notifAllowed by remember { mutableStateOf(hasNotificationPermission()) }
@@ -245,6 +258,113 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Battery Optimization Settings")
                     }
+                }
+            }
+
+            // PBS Australia Medication Database Card
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.LocalPharmacy,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "PBS Medication Catalog (Australia)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    val statusLine = buildString {
+                        if (pbsMetadata.itemCount > 0) {
+                            append("${pbsMetadata.itemCount} PBS listings cached for offline autofill")
+                            if (pbsMetadata.scheduleCode.isNotBlank()) {
+                                append(" (Schedule #${pbsMetadata.scheduleCode})")
+                            }
+                            if (pbsMetadata.lastSyncedMillis > 0L) {
+                                val dateStr = Instant.ofEpochMilli(pbsMetadata.lastSyncedMillis)
+                                    .atZone(ZoneId.systemDefault())
+                                    .format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.getDefault()))
+                                append(" • Updated $dateStr")
+                            }
+                        } else {
+                            append("Not yet downloaded. Syncs automatically when online.")
+                        }
+                    }
+
+                    Text(
+                        text = statusLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    when (pbsSyncState) {
+                        is PbsSyncUiState.Syncing -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Downloading latest PBS schedule...",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                        is PbsSyncUiState.RateLimited -> {
+                            val waitMsg = pbsSyncState.retryAfterSeconds?.let { " Try again in ${it}s." }
+                                ?: " Please wait 20 seconds and try again."
+                            Text(
+                                text = "PBS public API is busy (rate-limited).$waitMsg",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                        }
+                        is PbsSyncUiState.Error -> {
+                            Text(
+                                text = "Sync issue: ${pbsSyncState.message}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        is PbsSyncUiState.Success -> {
+                            Text(
+                                text = "Catalog up to date (${pbsSyncState.count} listings).",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        PbsSyncUiState.Idle -> Unit
+                    }
+
+                    OutlinedButton(
+                        onClick = onRefreshPbsCatalog,
+                        enabled = pbsSyncState !is PbsSyncUiState.Syncing,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            if (pbsMetadata.itemCount > 0) "Refresh PBS Catalog" else "Download PBS Catalog"
+                        )
+                    }
+
+                    Text(
+                        text = "Medicine names and strengths sourced from the PBS Public Data API. Copyright (c) Commonwealth of Australia, Department of Health and Aged Care.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
+                    )
                 }
             }
 

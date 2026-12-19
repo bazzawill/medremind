@@ -4,6 +4,10 @@ An Android medication tracker and reminder app built with **Kotlin**, **Jetpack 
 
 ## Features
 
+- **Australian PBS Medication Autofill & Strength Suggestions**
+  - Syncs the latest Australian **PBS Public Data API v3** schedule (~6,000 distinct listings) once a month into a local Room cache for instant, offline autocomplete by **generic** or **brand** name (e.g., *Diabex (Metformin)*) with tappable **Dosage / Strength** chips (`li_form`).
+  - Manual free-text entry always works seamlessly for OTC medicines and supplements.
+  - PBS data attribution: *Copyright (c) Commonwealth of Australia, Department of Health and Aged Care*.
 - **Multiple Medications & Flexible Schedules**
   - Add unlimited medications with name, dosage, instructions, and color tags.
   - Multiple dose times per day per medication (e.g., 8:00 AM, 2:00 PM, 8:00 PM).
