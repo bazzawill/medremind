@@ -1,8 +1,12 @@
 package com.medremind.wear
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,6 +23,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Medication
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,6 +58,7 @@ import androidx.wear.compose.material.Vignette
 import androidx.wear.compose.material.VignettePosition
 import com.medremind.shared.WearPaths
 import com.medremind.shared.model.DoseStatus
+import com.medremind.shared.model.WearDoseAlertPayload
 import com.medremind.shared.model.WearDoseItem
 import kotlinx.coroutines.launch
 
@@ -60,6 +66,7 @@ class WearMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WearDoseCache.loadFromDisk(applicationContext)
+        WearAlertController.ensureNotificationChannel(applicationContext)
         setContent {
             MaterialTheme {
                 WearMedRemindScreen()
@@ -77,8 +84,18 @@ private fun WearMedRemindScreen() {
 
     val todayState by WearDoseCache.todayState.collectAsStateWithLifecycle()
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var notifAllowed by remember { mutableStateOf(WearAlertController.hasNotificationPermission(context)) }
+
+    val notifLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notifAllowed = granted || WearAlertController.hasNotificationPermission(context)
+    }
 
     LaunchedEffect(Unit) {
+        if (!notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         WearPhoneBridge.fetchCachedDataItem(context)
         WearPhoneBridge.requestPhoneSync(context)
     }
@@ -91,6 +108,7 @@ private fun WearMedRemindScreen() {
     fun onTapDose(dose: WearDoseItem) {
         if (dose.status == DoseStatus.TAKEN) return
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        WearAlertController.cancelAlert(context, dose.doseKey)
         WearDoseCache.applyOptimisticStatus(dose.doseKey, DoseStatus.TAKEN)
         scope.launch {
             val sent = WearPhoneBridge.sendDoseAction(context, dose, WearPaths.ACTION_TAKE)
@@ -120,6 +138,27 @@ private fun WearMedRemindScreen() {
                         style = MaterialTheme.typography.title3,
                         color = Color(0xFF4DB6AC),
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            if (!notifAllowed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                item {
+                    Chip(
+                        onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                        label = { Text("Allow Alerts") },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.NotificationsActive,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        colors = ChipDefaults.chipColors(
+                            backgroundColor = Color(0xFFEF6C00),
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -207,6 +246,39 @@ private fun WearMedRemindScreen() {
 
             item {
                 Spacer(modifier = Modifier.height(4.dp))
+                Chip(
+                    onClick = {
+                        WearAlertController.triggerDoseAlert(
+                            context = context,
+                            payload = WearDoseAlertPayload(
+                                doseKey = "test_watch_alert",
+                                medicationId = 0L,
+                                scheduleId = 0L,
+                                medicationName = "MedRemind Test",
+                                dosage = "5s Escalating Buzz",
+                                scheduledTimeMillis = System.currentTimeMillis(),
+                                scheduledTimeFormatted = "Now",
+                                reminderCount = 1,
+                                repeatIntervalMinutes = 10,
+                                isTest = true
+                            ),
+                            launchActivityDirectly = true
+                        )
+                    },
+                    label = { Text("Test 5s Buzz") },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Default.Vibration,
+                            contentDescription = "Test vibration",
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    colors = ChipDefaults.secondaryChipColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            item {
                 Chip(
                     onClick = {
                         scope.launch {

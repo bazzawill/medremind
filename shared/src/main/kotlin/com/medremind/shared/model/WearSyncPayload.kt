@@ -35,6 +35,27 @@ data class WearDoseActionRequest(
     val action: String
 )
 
+@Serializable
+data class WearDoseAlertPayload(
+    val doseKey: String,
+    val medicationId: Long,
+    val scheduleId: Long,
+    val medicationName: String,
+    val dosage: String = "",
+    val instructions: String = "",
+    val scheduledTimeMillis: Long,
+    val scheduledTimeFormatted: String,
+    val reminderCount: Int = 1,
+    val repeatIntervalMinutes: Int = 10,
+    val isTest: Boolean = false
+)
+
+@Serializable
+data class WearCancelAlertPayload(
+    val doseKey: String,
+    val isTest: Boolean = false
+)
+
 object WearJson {
     val json = Json {
         ignoreUnknownKeys = true
@@ -48,5 +69,17 @@ object WearJson {
         json.encodeToString(request).toByteArray(Charsets.UTF_8)
 
     fun decodeActionRequest(bytes: ByteArray): WearDoseActionRequest =
+        json.decodeFromString(bytes.toString(Charsets.UTF_8))
+
+    fun encodeDoseAlert(payload: WearDoseAlertPayload): ByteArray =
+        json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+
+    fun decodeDoseAlert(bytes: ByteArray): WearDoseAlertPayload =
+        json.decodeFromString(bytes.toString(Charsets.UTF_8))
+
+    fun encodeCancelAlert(payload: WearCancelAlertPayload): ByteArray =
+        json.encodeToString(payload).toByteArray(Charsets.UTF_8)
+
+    fun decodeCancelAlert(bytes: ByteArray): WearCancelAlertPayload =
         json.decodeFromString(bytes.toString(Charsets.UTF_8))
 }

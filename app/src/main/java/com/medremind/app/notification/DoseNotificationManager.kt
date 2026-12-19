@@ -73,7 +73,8 @@ class DoseNotificationManager(private val context: Context) {
         dosage: String,
         instructions: String,
         reminderCount: Int,
-        repeatIntervalMinutes: Int
+        repeatIntervalMinutes: Int,
+        localOnly: Boolean = false
     ) {
         if (!hasNotificationPermission()) return
 
@@ -161,7 +162,7 @@ class DoseNotificationManager(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setLocalOnly(false) // Explicitly bridge to paired watches (Wear OS, Garmin, Fitbit, etc.)
+            .setLocalOnly(localOnly) // Bridges automatically unless Wear OS app is handling native escalating buzz
             .setOnlyAlertOnce(false) // Re-alert with sound & vibration every 10 minutes
             .setAutoCancel(false) // Only dismiss when explicitly marked taken/skipped
             .setDefaults(NotificationCompat.DEFAULT_ALL)
@@ -176,7 +177,7 @@ class DoseNotificationManager(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun showTestNotification() {
+    fun showTestNotification(localOnly: Boolean = false) {
         if (!hasNotificationPermission()) return
 
         val now = System.currentTimeMillis()
@@ -212,7 +213,7 @@ class DoseNotificationManager(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setLocalOnly(false)
+            .setLocalOnly(localOnly)
             .setOnlyAlertOnce(false)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setVibrate(longArrayOf(0, 350, 200, 350))

@@ -21,9 +21,10 @@ An Android medication tracker and reminder app built with **Kotlin**, **Jetpack 
   - If a dose is not marked taken, `DoseAlarmReceiver` automatically schedules an exact wake alarm (`setExactAndAllowWhileIdle`) every **10 minutes** (configurable per medication or globally in Settings).
   - Repeat reminders cancel and re-post the notification with `setOnlyAlertOnce(false)` so both phone and watch actively buzz again every 10 minutes.
   - Survives Doze mode, app updates, timezone changes, and device reboots (`BootCompletedReceiver`).
-- **Wear OS Companion App (`:wear`)**
-  - View today's schedule directly on your Wear OS watch (`ScalingLazyColumn`).
-  - Tap any due or upcoming dose on your wrist to mark it taken, syncing immediately with the phone via Wearable Data Layer (`MessageClient` / `DataClient`).
+- **Wear OS Companion App (`:wear`) with Escalating ~5s Wrist Vibration**
+  - Triggers a native **~5.2-second increasing-intensity vibration** (`VibrationAttributes.USAGE_ALARM`) + full-screen watch alert with a prominent **Mark as Taken** button on every due dose and 10-minute repeat (designed specifically so alerts are unmistakable even on watches with weak default notification haptics like the Pixel Watch 1).
+  - Pressing **Mark as Taken** on either device immediately halts vibration, dismisses the alert on both phone and watch, and cancels the 10-minute repeat loop.
+  - Browse today's schedule directly on your wrist (`ScalingLazyColumn`) and test wrist haptics anytime with **Test 5s Buzz**.
 - **History & Adherence**
   - Tracks taken, skipped, and due doses with adherence percentage and exact taken timestamps.
 - **Built-in Watch & Phone Test Alert**

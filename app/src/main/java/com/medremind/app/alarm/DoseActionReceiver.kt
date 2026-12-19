@@ -21,6 +21,14 @@ class DoseActionReceiver : BroadcastReceiver() {
 
         if (action == ACTION_DISMISS_TEST) {
             app.notificationManager.cancelTestNotification()
+            val pendingResult = goAsync()
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                try {
+                    app.wearSyncManager.cancelWatchAlert("test_watch_alert", isTest = true)
+                } finally {
+                    pendingResult.finish()
+                }
+            }
             return
         }
 

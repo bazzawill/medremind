@@ -2,7 +2,9 @@ package com.medremind.shared.schedule
 
 import com.medremind.shared.model.DoseStatus
 import com.medremind.shared.model.ScheduleType
+import com.medremind.shared.model.WearCancelAlertPayload
 import com.medremind.shared.model.WearDoseActionRequest
+import com.medremind.shared.model.WearDoseAlertPayload
 import com.medremind.shared.model.WearDoseItem
 import com.medremind.shared.model.WearJson
 import com.medremind.shared.model.WearTodayState
@@ -139,5 +141,23 @@ class ScheduleCalculatorTest {
         val decodedAction = WearJson.decodeActionRequest(WearJson.encodeActionRequest(action))
         assertEquals(action, decodedAction)
         assertNotNull(decodedAction)
+
+        val alert = WearDoseAlertPayload(
+            doseKey = "1_2_3",
+            medicationId = 1L,
+            scheduleId = 2L,
+            medicationName = "Metformin",
+            dosage = "Tablet 500 mg",
+            instructions = "With food",
+            scheduledTimeMillis = 3L,
+            scheduledTimeFormatted = "8:00 AM",
+            reminderCount = 2,
+            repeatIntervalMinutes = 10,
+            isTest = false
+        )
+        assertEquals(alert, WearJson.decodeDoseAlert(WearJson.encodeDoseAlert(alert)))
+
+        val cancel = WearCancelAlertPayload(doseKey = "1_2_3", isTest = false)
+        assertEquals(cancel, WearJson.decodeCancelAlert(WearJson.encodeCancelAlert(cancel)))
     }
 }

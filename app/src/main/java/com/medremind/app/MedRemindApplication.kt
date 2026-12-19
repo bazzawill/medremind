@@ -56,7 +56,8 @@ class MedRemindApplication : Application() {
             alarmScheduler = alarmScheduler,
             notificationManager = notificationManager,
             preferences = preferences,
-            onStateChanged = { wearSyncManager.syncTodayDoses() }
+            onStateChanged = { wearSyncManager.syncTodayDoses() },
+            onCancelWatchAlert = { doseKey -> wearSyncManager.cancelWatchAlert(doseKey) }
         )
 
         pbsCatalogRepository = PbsCatalogRepository(

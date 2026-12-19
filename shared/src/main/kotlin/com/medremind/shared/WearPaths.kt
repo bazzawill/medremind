@@ -7,6 +7,10 @@ object WearPaths {
 
     const val PATH_MARK_TAKEN = "/medremind/mark_taken"
     const val PATH_REQUEST_SYNC = "/medremind/request_sync"
+    const val PATH_DOSE_ALERT = "/medremind/dose_alert"
+    const val PATH_CANCEL_ALERT = "/medremind/cancel_alert"
+
+    const val CAPABILITY_WEAR_APP = "medremind_wear_app"
 
     const val ACTION_TAKE = "TAKE"
     const val ACTION_SKIP = "SKIP"

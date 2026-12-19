@@ -53,7 +53,8 @@ class MedicationRepository(
     private val alarmScheduler: DoseAlarmScheduler,
     private val notificationManager: DoseNotificationManager,
     private val preferences: AppPreferences,
-    private val onStateChanged: suspend () -> Unit = {}
+    private val onStateChanged: suspend () -> Unit = {},
+    private val onCancelWatchAlert: suspend (doseKey: String) -> Unit = {}
 ) {
 
     fun observeAllMedications(): Flow<List<MedicationWithSchedules>> =
@@ -312,6 +313,7 @@ class MedicationRepository(
         alarmScheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
         alarmScheduler.cancelDueAlarm(medicationId, scheduleId, scheduledTimeMillis)
         notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
+        onCancelWatchAlert(key)
 
         // If marked taken early, ensure the next future dose (e.g., tomorrow) is armed
         if (scheduledTimeMillis > nowMillis && med != null && med.isActive) {
@@ -353,6 +355,7 @@ class MedicationRepository(
         alarmScheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
         alarmScheduler.cancelDueAlarm(medicationId, scheduleId, scheduledTimeMillis)
         notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
+        onCancelWatchAlert(key)
 
         if (scheduledTimeMillis > nowMillis && med != null && med.isActive) {
             val schedule = medicationDao.getScheduleById(scheduleId)

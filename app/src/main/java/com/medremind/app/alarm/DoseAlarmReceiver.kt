@@ -5,11 +5,16 @@ import android.content.Context
 import android.content.Intent
 import com.medremind.app.MedRemindApplication
 import com.medremind.shared.model.DoseStatus
+import com.medremind.shared.model.WearDoseAlertPayload
 import com.medremind.shared.schedule.ScheduleCalculator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class DoseAlarmReceiver : BroadcastReceiver() {
 
@@ -68,7 +73,28 @@ class DoseAlarmReceiver : BroadcastReceiver() {
                     nowMillis = nowMillis
                 )
 
-                // Pop notification on BOTH phone and paired watch
+                // Trigger custom ~5.2s increasing-intensity alert directly on paired Wear OS watch
+                val scheduledTimeFormatted = Instant.ofEpochMilli(scheduledTimeMillis)
+                    .atZone(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+
+                val deliveredToWearApp = app.wearSyncManager.sendDoseAlertToWatch(
+                    WearDoseAlertPayload(
+                        doseKey = updatedLog.doseKey,
+                        medicationId = med.id,
+                        scheduleId = scheduleId,
+                        medicationName = med.name,
+                        dosage = med.dosage,
+                        instructions = med.instructions,
+                        scheduledTimeMillis = scheduledTimeMillis,
+                        scheduledTimeFormatted = scheduledTimeFormatted,
+                        reminderCount = updatedLog.reminderCount,
+                        repeatIntervalMinutes = med.repeatIntervalMinutes,
+                        isTest = false
+                    )
+                )
+
+                // Pop notification on phone (and bridge to non-Wear watches if companion app isn't reachable)
                 notificationManager.showDoseNotification(
                     medicationId = med.id,
                     scheduleId = scheduleId,
@@ -77,7 +103,8 @@ class DoseAlarmReceiver : BroadcastReceiver() {
                     dosage = med.dosage,
                     instructions = med.instructions,
                     reminderCount = updatedLog.reminderCount,
-                    repeatIntervalMinutes = med.repeatIntervalMinutes
+                    repeatIntervalMinutes = med.repeatIntervalMinutes,
+                    localOnly = deliveredToWearApp
                 )
 
                 // Schedule the next 10-minute (or custom interval) nag alarm until marked taken

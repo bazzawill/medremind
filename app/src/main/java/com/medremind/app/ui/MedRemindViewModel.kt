@@ -12,6 +12,7 @@ import com.medremind.app.data.pbs.PbsMedicationSuggestion
 import com.medremind.app.data.pbs.PbsSyncUiState
 import com.medremind.app.data.repository.ScheduleDraft
 import com.medremind.app.data.repository.ScheduledDoseItem
+import com.medremind.shared.model.WearDoseAlertPayload
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -169,7 +170,23 @@ class MedRemindViewModel(
     }
 
     fun sendTestNotification() {
-        app.notificationManager.showTestNotification()
+        viewModelScope.launch {
+            val deliveredToWearApp = app.wearSyncManager.sendDoseAlertToWatch(
+                WearDoseAlertPayload(
+                    doseKey = "test_watch_alert",
+                    medicationId = 0L,
+                    scheduleId = 0L,
+                    medicationName = "MedRemind Test",
+                    dosage = "5s Escalating Buzz",
+                    scheduledTimeMillis = System.currentTimeMillis(),
+                    scheduledTimeFormatted = "Now",
+                    reminderCount = 1,
+                    repeatIntervalMinutes = 10,
+                    isTest = true
+                )
+            )
+            app.notificationManager.showTestNotification(localOnly = deliveredToWearApp)
+        }
     }
 
     fun syncWatchNow() {

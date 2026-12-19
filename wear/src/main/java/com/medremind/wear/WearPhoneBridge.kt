@@ -58,15 +58,29 @@ object WearPhoneBridge {
         context: Context,
         dose: WearDoseItem,
         action: String
+    ): Boolean = sendDoseAction(
+        context = context,
+        medicationId = dose.medicationId,
+        scheduleId = dose.scheduleId,
+        scheduledTimeMillis = dose.scheduledTimeMillis,
+        action = action
+    )
+
+    suspend fun sendDoseAction(
+        context: Context,
+        medicationId: Long,
+        scheduleId: Long,
+        scheduledTimeMillis: Long,
+        action: String
     ): Boolean {
         return runCatching {
             val nodes = Wearable.getNodeClient(context).connectedNodes.await()
             if (nodes.isEmpty()) return false
             val payload = WearJson.encodeActionRequest(
                 WearDoseActionRequest(
-                    medicationId = dose.medicationId,
-                    scheduleId = dose.scheduleId,
-                    scheduledTimeMillis = dose.scheduledTimeMillis,
+                    medicationId = medicationId,
+                    scheduleId = scheduleId,
+                    scheduledTimeMillis = scheduledTimeMillis,
                     action = action
                 )
             )
