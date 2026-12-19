@@ -1,0 +1,53 @@
+# MedRemind — Android + Smartwatch Medication Tracker & Reminder
+
+An Android medication tracker and reminder app built with **Kotlin**, **Jetpack Compose**, **Room**, **AlarmManager**, and a **Wear OS companion app**.
+
+## Features
+
+- **Multiple Medications & Flexible Schedules**
+  - Add unlimited medications with name, dosage, instructions, and color tags.
+  - Multiple dose times per day per medication (e.g., 8:00 AM, 2:00 PM, 8:00 PM).
+  - Supports **Daily**, **Specific Days of Week** (e.g., Mon / Wed / Fri), and **Every N Days** schedules.
+  - Pause/resume or edit any medication without losing history.
+- **Phone + Watch Notifications with Direct "Mark as Taken"**
+  - High-priority notifications (`IMPORTANCE_HIGH`, `VISIBILITY_PUBLIC`, `setLocalOnly(false)`) automatically bridge to paired smartwatches (**Wear OS**, **Samsung Galaxy Watch**, **Garmin**, **Fitbit**, etc.).
+  - Explicit `WearableExtender` actions with `setShowsUserInterface(false)` let you tap **Mark as Taken** (or **Skip**) directly on your watch or phone lock screen without unlocking your phone.
+  - Marking a dose taken on either device immediately dismisses the notification on **both** phone and watch and cancels pending repeat alarms.
+- **Persistent 10-Minute Repeat Reminders**
+  - If a dose is not marked taken, `DoseAlarmReceiver` automatically schedules an exact wake alarm (`setExactAndAllowWhileIdle`) every **10 minutes** (configurable per medication or globally in Settings).
+  - Repeat reminders cancel and re-post the notification with `setOnlyAlertOnce(false)` so both phone and watch actively buzz again every 10 minutes.
+  - Survives Doze mode, app updates, timezone changes, and device reboots (`BootCompletedReceiver`).
+- **Wear OS Companion App (`:wear`)**
+  - View today's schedule directly on your Wear OS watch (`ScalingLazyColumn`).
+  - Tap any due or upcoming dose on your wrist to mark it taken, syncing immediately with the phone via Wearable Data Layer (`MessageClient` / `DataClient`).
+- **History & Adherence**
+  - Tracks taken, skipped, and due doses with adherence percentage and exact taken timestamps.
+- **Built-in Watch & Phone Test Alert**
+  - In **Settings**, tap **Test Alert** to immediately verify notifications and the **Mark as Taken** button on both your phone and watch.
+
+## Project Structure
+
+```text
+├── shared/   # Pure Kotlin models, Wearable Data Layer payloads, and ScheduleCalculator
+├── app/      # Android Phone app (Compose Material 3, Room DB, AlarmManager, Notification bridging)
+└── wear/     # Wear OS companion app (Wear Compose, DataClient & MessageClient sync)
+```
+
+## Building & Running
+
+### Prerequisites
+- **Android Studio** (Koala / Ladybug or newer) with **Android SDK 34** and **JDK 17**.
+- Or command-line Android SDK (`ANDROID_HOME`) + Gradle 8.7 (or Android Studio's bundled Gradle).
+
+### Open in Android Studio
+1. Open the `medremind` folder in Android Studio.
+2. Let Gradle sync complete (uses `gradle/libs.versions.toml` and `gradle/wrapper/gradle-wrapper.properties`).
+3. Run the **`app`** configuration on your Android phone.
+4. *(Optional, for Wear OS watches)* Run the **`wear`** configuration on your paired Wear OS watch.
+   - Note: Even without installing `:wear`, bridged phone notifications with the **Mark as Taken** action work out of the box on Wear OS, Galaxy Watch, Garmin, and Fitbit watches.
+
+### Recommended Phone Setup After Install
+1. Allow **Notifications** when prompted (Android 13+).
+2. Allow **Alarms & Reminders (Exact Alarms)** from the in-app banner or **Settings** (Android 12+) so 10-minute repeat alerts fire precisely.
+3. For Samsung/Xiaomi/OnePlus devices, disable battery optimization for **MedRemind** (shortcut provided in **Settings → Battery Optimization Settings**).
+4. Tap **Settings → Test Alert** to confirm notifications pop on both your phone and watch.

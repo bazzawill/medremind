@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MedRemind</string>
+    <string name="notification_channel_name">Medication Reminders</string>
+    <string name="notification_channel_desc">Urgent dose alerts synced to your phone and smartwatch, repeating every 10 minutes until marked taken.</string>
+    <string name="action_mark_taken">Mark as Taken</string>
+    <string name="action_skip">Skip</string>
+</resources>
