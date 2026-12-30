@@ -19,20 +19,27 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.medremind.shared.model.DoseStatus
 import com.medremind.shared.model.WearDoseAlertPayload
 import com.medremind.shared.schedule.ScheduleCalculator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+enum class WearAlertOutcome {
+    ALERTED,
+    DEFERRED_NIGHT_MODE
+}
+
 /**
  * Drives unmistakable ~5.2-second escalating vibration alerts and full-screen Wear OS
- * notifications on Pixel Watch / Wear OS devices, stopping immediately when Taken is pressed
- * on either the watch or the phone.
+ * notifications when awake, while strictly respecting Night Mode / Bedtime Mode / DND /
+ * Theater Mode by deferring alerts silently until the user wakes up.
  */
 object WearAlertController {
 
-    const val CHANNEL_ID_WEAR_ALERTS = "medremind_wear_alerts_v1"
+    private const val LEGACY_CHANNEL_ID = "medremind_wear_alerts_v1"
+    const val CHANNEL_ID_WEAR_ALERTS = "medremind_wear_alerts_v2"
     const val TEST_NOTIFICATION_ID = 950_001
 
     // 8 pulses totaling 5,200 ms (~5.2 seconds), smoothly ramping from gentle tap (70) to max (255)
@@ -70,18 +77,21 @@ object WearAlertController {
 
     fun ensureNotificationChannel(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Remove v1 channel that had bypassDnd=true so DND/Bedtime Mode is strictly respected on upgrades
+        manager.deleteNotificationChannel(LEGACY_CHANNEL_ID)
+
         val channel = NotificationChannel(
             CHANNEL_ID_WEAR_ALERTS,
             "Medication Watch Alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "High-priority medication alerts with custom escalating vibration."
+            description = "Medication alerts with escalating vibration (paused during Bedtime/Night Mode)."
             // Disable channel vibration so the system's weak stock buzz does not interrupt
             // our custom ~5.2-second escalating Vibrator waveform.
             enableVibration(false)
             setVibrationPattern(null)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            setBypassDnd(true)
+            setBypassDnd(false)
         }
         manager.createNotificationChannel(channel)
     }
@@ -97,11 +107,76 @@ object WearAlertController {
         }
     }
 
+    /**
+     * Entry point for incoming dose alerts from the phone (or manual test).
+     * If Night / Bedtime / DND / Theater Mode is active, silently defers the alert
+     * until the user wakes up (unless [bypassNightModeForManualTest] is true).
+     */
+    fun handleIncomingDoseAlert(
+        context: Context,
+        payload: WearDoseAlertPayload,
+        bypassNightModeForManualTest: Boolean = false
+    ): WearAlertOutcome {
+        if (!bypassNightModeForManualTest && WearNightModeHelper.isNightOrQuietModeActive(context)) {
+            if (!payload.isTest) {
+                WearPendingAlertStore.saveDeferredAlert(context, payload)
+            }
+            return WearAlertOutcome.DEFERRED_NIGHT_MODE
+        }
+
+        if (!payload.isTest) {
+            WearPendingAlertStore.removeDeferredAlert(context, payload.doseKey)
+        }
+        triggerDoseAlert(
+            context = context,
+            payload = payload,
+            launchActivityDirectly = bypassNightModeForManualTest,
+            allowVibrationInNightMode = bypassNightModeForManualTest
+        )
+        return WearAlertOutcome.ALERTED
+    }
+
+    /**
+     * Called when Night / Bedtime / DND turns off (or when the user wakes/opens the watch app).
+     * Delivers any overnight deferred medication alert that has not yet been taken or skipped.
+     */
+    fun flushDeferredAlertIfAwake(context: Context): Boolean {
+        if (WearNightModeHelper.isNightOrQuietModeActive(context)) return false
+
+        val pending = WearPendingAlertStore.getPendingAlerts(context)
+        if (pending.isEmpty()) return false
+
+        val cachedStatuses = WearDoseCache.todayState.value?.doses
+            ?.associate { it.doseKey to it.status }
+            .orEmpty()
+
+        var nextToDeliver: WearDoseAlertPayload? = null
+        for (item in pending) {
+            val status = cachedStatuses[item.doseKey]
+            if (status == DoseStatus.TAKEN || status == DoseStatus.SKIPPED) {
+                WearPendingAlertStore.removeDeferredAlert(context, item.doseKey)
+            } else if (nextToDeliver == null) {
+                nextToDeliver = item
+            }
+        }
+
+        val alert = nextToDeliver ?: return false
+        WearPendingAlertStore.removeDeferredAlert(context, alert.doseKey)
+        triggerDoseAlert(
+            context = context,
+            payload = alert,
+            launchActivityDirectly = false,
+            allowVibrationInNightMode = false
+        )
+        return true
+    }
+
     @SuppressLint("MissingPermission")
     fun triggerDoseAlert(
         context: Context,
         payload: WearDoseAlertPayload,
-        launchActivityDirectly: Boolean = false
+        launchActivityDirectly: Boolean = false,
+        allowVibrationInNightMode: Boolean = false
     ) {
         ensureNotificationChannel(context)
         _activeAlert.value = payload
@@ -161,7 +236,7 @@ object WearAlertController {
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setOngoing(!payload.isTest)
                 .setAutoCancel(false)
@@ -181,10 +256,17 @@ object WearAlertController {
 
         // Trigger the ~5.2-second escalating vibration AFTER posting the notification
         // so nothing interrupts the custom motor waveform.
-        startEscalatingVibration(context)
+        startEscalatingVibration(context, allowInNightMode = allowVibrationInNightMode)
     }
 
-    fun startEscalatingVibration(context: Context) {
+    fun startEscalatingVibration(
+        context: Context,
+        allowInNightMode: Boolean = false
+    ) {
+        if (!allowInNightMode && WearNightModeHelper.isNightOrQuietModeActive(context)) {
+            return
+        }
+
         acquireShortWakeLock(context)
         val vibrator = getVibrator(context) ?: return
         vibrator.cancel()
@@ -222,6 +304,12 @@ object WearAlertController {
         isTest: Boolean = false
     ) {
         stopVibration(context)
+
+        if (doseKey != null) {
+            WearPendingAlertStore.removeDeferredAlert(context, doseKey)
+        } else if (!isTest) {
+            WearPendingAlertStore.clearAll(context)
+        }
 
         val current = _activeAlert.value
         val manager = NotificationManagerCompat.from(context)

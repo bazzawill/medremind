@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
@@ -85,6 +86,16 @@ private fun WearMedRemindScreen() {
     val todayState by WearDoseCache.todayState.collectAsStateWithLifecycle()
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var notifAllowed by remember { mutableStateOf(WearAlertController.hasNotificationPermission(context)) }
+    var nightModeActive by remember { mutableStateOf(WearNightModeHelper.isNightOrQuietModeActive(context)) }
+
+    LifecycleResumeEffect(Unit) {
+        notifAllowed = WearAlertController.hasNotificationPermission(context)
+        nightModeActive = WearNightModeHelper.isNightOrQuietModeActive(context)
+        if (!nightModeActive) {
+            WearAlertController.flushDeferredAlertIfAwake(context)
+        }
+        onPauseOrDispose {}
+    }
 
     val notifLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -158,6 +169,18 @@ private fun WearMedRemindScreen() {
                             backgroundColor = Color(0xFFEF6C00),
                             contentColor = Color.White
                         ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
+            if (nightModeActive) {
+                item {
+                    Text(
+                        text = "Night / DND active • alerts paused until wake",
+                        style = MaterialTheme.typography.caption3,
+                        color = Color(0xFF90CAF9),
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -248,7 +271,7 @@ private fun WearMedRemindScreen() {
                 Spacer(modifier = Modifier.height(4.dp))
                 Chip(
                     onClick = {
-                        WearAlertController.triggerDoseAlert(
+                        WearAlertController.handleIncomingDoseAlert(
                             context = context,
                             payload = WearDoseAlertPayload(
                                 doseKey = "test_watch_alert",
@@ -262,7 +285,7 @@ private fun WearMedRemindScreen() {
                                 repeatIntervalMinutes = 10,
                                 isTest = true
                             ),
-                            launchActivityDirectly = true
+                            bypassNightModeForManualTest = true
                         )
                     },
                     label = { Text("Test 5s Buzz") },
