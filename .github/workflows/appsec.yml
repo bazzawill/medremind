@@ -1,0 +1,298 @@
+name: "AppSec CI/CD"
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  pull_request:
+    branches:
+      - master
+      - main
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: appsec-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Secret & Credential Scanning (Gitleaks + SARIF upload to Code Scanning)
+  # ---------------------------------------------------------------------------
+  secret-scan:
+    name: Secret Scanning (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout full git history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install checksum-verified Gitleaks CLI (v8.30.1)
+        env:
+          GITLEAKS_VERSION: "8.30.1"
+          GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+        run: |
+          set -euo pipefail
+          BIN_DIR="${RUNNER_TEMP}/gitleaks-bin"
+          mkdir -p "${BIN_DIR}"
+          ARCHIVE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${ARCHIVE}" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${ARCHIVE}"
+          echo "${GITLEAKS_SHA256}  ${RUNNER_TEMP}/${ARCHIVE}" | sha256sum -c -
+          tar -xzf "${RUNNER_TEMP}/${ARCHIVE}" -C "${BIN_DIR}" gitleaks
+          echo "${BIN_DIR}" >> "${GITHUB_PATH}"
+          "${BIN_DIR}/gitleaks" version
+
+      - name: Run Gitleaks repository scan
+        id: gitleaks
+        run: |
+          set +e
+          gitleaks git . \
+            --config .github/gitleaks.toml \
+            --report-format sarif \
+            --report-path gitleaks.sarif \
+            --redact \
+            --verbose
+          EXIT_CODE=$?
+          echo "exit_code=${EXIT_CODE}" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Upload Gitleaks SARIF to GitHub Code Scanning
+        if: always() && hashFiles('gitleaks.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: gitleaks.sarif
+          category: gitleaks
+
+      - name: Enforce zero leaked secrets gate
+        if: steps.gitleaks.outputs.exit_code != '0'
+        run: |
+          echo "::error::Gitleaks detected hardcoded secrets or credentials in the repository."
+          exit "${{ steps.gitleaks.outputs.exit_code }}"
+
+  # ---------------------------------------------------------------------------
+  # 2. Supply Chain Verification & Software Composition Analysis (SCA)
+  # ---------------------------------------------------------------------------
+  supply-chain-sca:
+    name: Supply Chain & Dependency SCA (Trivy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle Wrapper JAR checksum
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Resolve transitive Gradle dependency graph (PR artifact validation)
+        if: github.event_name == 'pull_request'
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          dependency-graph: generate-and-upload
+
+      - name: Run Trivy SCA & misconfiguration scan (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: sarif
+          output: trivy-results.sarif
+          vuln-type: library
+          severity: CRITICAL,HIGH,MEDIUM
+
+      - name: Upload Trivy SARIF to GitHub Code Scanning
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy-results.sarif
+          category: trivy-sca
+
+      - name: Enforce blocking gate on fixable HIGH/CRITICAL dependency CVEs
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: table
+          vuln-type: library
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+
+  # ---------------------------------------------------------------------------
+  # 3. Transitive Gradle Dependency Graph Submission (Default Branch)
+  # ---------------------------------------------------------------------------
+  dependency-graph-submission:
+    name: Submit Gradle Dependency Graph
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle Wrapper JAR checksum
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Generate and submit resolved Gradle Dependency Graph
+        uses: gradle/actions/dependency-submission@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          dependency-graph: generate-and-submit
+
+  # ---------------------------------------------------------------------------
+  # 4. Mobile & Kotlin SAST (Semgrep + Custom Android/PHI Rules)
+  # ---------------------------------------------------------------------------
+  semgrep-sast:
+    name: Mobile & Kotlin SAST (Semgrep)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Semgrep via pipx
+        run: |
+          pipx install semgrep
+          PIPX_BIN="$(pipx environment --value PIPX_BIN_DIR)"
+          echo "${PIPX_BIN}" >> "${GITHUB_PATH}"
+          "${PIPX_BIN}/semgrep" --version
+
+      - name: Run Semgrep SAST (Kotlin, Java, OWASP, and Custom Android/PHI Rules)
+        run: |
+          semgrep scan \
+            --config p/kotlin \
+            --config p/java \
+            --config p/owasp-top-ten \
+            --config .github/semgrep/android-security.yml \
+            --sarif \
+            --output semgrep.sarif
+
+      - name: Upload Semgrep SARIF to GitHub Code Scanning
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep-sast
+
+      - name: Enforce blocking gate on ERROR-severity Android security regressions
+        run: |
+          semgrep scan \
+            --config .github/semgrep/android-security.yml \
+            --severity ERROR \
+            --error
+
+  # ---------------------------------------------------------------------------
+  # 5. Android Security Lint & Unit Test Verification (:shared, :app, :wear)
+  # ---------------------------------------------------------------------------
+  android-security-lint:
+    name: Android Security Lint & Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      security-events: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle Wrapper JAR checksum
+        uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+
+      - name: Accept Android SDK licenses
+        run: yes | sdkmanager --licenses > /dev/null || true
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Run unit tests and Android Security Lint (:shared, :app, :wear)
+        run: ./gradlew :shared:test testDebugUnitTest lintDebug --no-daemon
+
+      - name: Upload :app Android Lint SARIF to GitHub Code Scanning
+        if: always() && hashFiles('app/build/reports/lint-results-debug.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: app/build/reports/lint-results-debug.sarif
+          category: android-lint-app
+
+      - name: Upload :wear Android Lint SARIF to GitHub Code Scanning
+        if: always() && hashFiles('wear/build/reports/lint-results-debug.sarif') != ''
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: wear/build/reports/lint-results-debug.sarif
+          category: android-lint-wear
+
+      - name: Archive Android Lint & Unit Test HTML reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-security-lint-and-test-reports
+          retention-days: 14
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.sarif
+            wear/build/reports/lint-results-debug.html
+            wear/build/reports/lint-results-debug.sarif
+            **/build/reports/tests/

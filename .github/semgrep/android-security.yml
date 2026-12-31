@@ -1,0 +1,142 @@
+rules:
+  - id: medremind-android-mutable-pending-intent
+    languages:
+      - kotlin
+      - java
+    severity: ERROR
+    message: >-
+      Avoid PendingIntent.FLAG_MUTABLE unless strictly required with an explicit Intent.
+      Mutable PendingIntents allow malicious apps to intercept and mutate intent extras
+      (CWE-927 / OWASP MASVS-PLATFORM-1). Use PendingIntent.FLAG_IMMUTABLE instead.
+    patterns:
+      - pattern-either:
+          - pattern: PendingIntent.FLAG_MUTABLE
+          - pattern: android.app.PendingIntent.FLAG_MUTABLE
+    metadata:
+      category: security
+      cwe: "CWE-927: Use of Implicit Intent for Sensitive Communication"
+      masvs: "MASVS-PLATFORM-1"
+
+  - id: medremind-android-raw-sql-interpolation
+    languages:
+      - kotlin
+    severity: ERROR
+    message: >-
+      Detected dynamic string interpolation or concatenation inside raw SQLite query execution.
+      Use Room @Query bound parameters (:param) or parameterized SupportSQLiteDatabase bindings
+      to prevent SQL injection (CWE-89 / OWASP MASVS-CODE-4).
+    pattern-either:
+      - pattern: $DB.execSQL("..." + $VAR + "...")
+      - pattern: $DB.rawQuery("..." + $VAR + "...", ...)
+      - pattern-regex: '\b(?:execSQL|rawQuery)\s*\(\s*(?:"""[^"]*\$|\x22[^\x22]*\$)'
+    metadata:
+      category: security
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      masvs: "MASVS-CODE-4"
+
+  - id: medremind-android-world-accessible-storage
+    languages:
+      - kotlin
+      - java
+    severity: ERROR
+    message: >-
+      MODE_WORLD_READABLE and MODE_WORLD_WRITABLE expose sensitive application health data
+      to any installed app on the device (CWE-732 / OWASP MASVS-STORAGE-2). Use Context.MODE_PRIVATE.
+    pattern-either:
+      - pattern: Context.MODE_WORLD_READABLE
+      - pattern: Context.MODE_WORLD_WRITABLE
+      - pattern: $CTX.openFileOutput(..., Context.MODE_WORLD_READABLE)
+      - pattern: $CTX.openFileOutput(..., Context.MODE_WORLD_WRITABLE)
+    metadata:
+      category: security
+      cwe: "CWE-732: Incorrect Permission Assignment for Critical Resource"
+      masvs: "MASVS-STORAGE-2"
+
+  - id: medremind-android-insecure-http-url
+    languages:
+      - kotlin
+      - java
+    severity: ERROR
+    message: >-
+      Insecure cleartext HTTP endpoint URL detected. All outbound connections must use HTTPS/TLS
+      (CWE-319 / OWASP MASVS-NETWORK-1).
+    patterns:
+      - pattern-either:
+          - pattern: java.net.URL($ENDPOINT)
+          - pattern: URL($ENDPOINT)
+      - metavariable-regex:
+          metavariable: $ENDPOINT
+          regex: '^"http://.*'
+    metadata:
+      category: security
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+      masvs: "MASVS-NETWORK-1"
+
+  - id: medremind-android-trust-all-x509
+    languages:
+      - kotlin
+      - java
+    severity: ERROR
+    message: >-
+      Custom HostnameVerifier returning true disables TLS hostname verification and enables
+      man-in-the-middle attacks (CWE-295 / OWASP MASVS-NETWORK-1).
+    pattern-either:
+      - pattern: HostnameVerifier { _, _ -> true }
+      - pattern: HostnameVerifier { $H, $S -> true }
+      - pattern: HttpsURLConnection.setDefaultHostnameVerifier { _, _ -> true }
+    metadata:
+      category: security
+      cwe: "CWE-295: Improper Certificate Validation"
+      masvs: "MASVS-NETWORK-1"
+
+  - id: medremind-phi-public-lockscreen-notification
+    languages:
+      - kotlin
+      - java
+    severity: WARNING
+    message: >-
+      Notification uses VISIBILITY_PUBLIC, which displays full notification titles and text
+      (such as medication names, dosages, and instructions) on a locked phone or watch screen.
+      For sensitive health/PHI data, prefer VISIBILITY_PRIVATE with a redacted setPublicVersion()
+      notification unless explicitly opted into by the user (CWE-200 / OWASP MASVS-PRIVACY).
+    pattern-either:
+      - pattern: NotificationCompat.VISIBILITY_PUBLIC
+      - pattern: android.app.Notification.VISIBILITY_PUBLIC
+      - pattern: Notification.VISIBILITY_PUBLIC
+    metadata:
+      category: security
+      cwe: "CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"
+      masvs: "MASVS-PRIVACY-1"
+
+  - id: medremind-manifest-allow-backup-enabled
+    languages:
+      - xml
+    severity: WARNING
+    message: >-
+      android:allowBackup="true" enables unencrypted ADB backup (Android < 12) and cloud/D2D extraction
+      of local SQLite databases and SharedPreferences containing sensitive medication history (PHI),
+      unless restricted via android:dataExtractionRules and android:fullBackupContent (CWE-530 / MASVS-STORAGE-2).
+    pattern-regex: 'android:allowBackup\s*=\s*"true"'
+    paths:
+      include:
+        - "**/AndroidManifest.xml"
+    metadata:
+      category: security
+      cwe: "CWE-530: Exposure of Backup File to an Unauthorized Control Sphere"
+      masvs: "MASVS-STORAGE-2"
+
+  - id: medremind-manifest-cleartext-traffic-enabled
+    languages:
+      - xml
+    severity: ERROR
+    message: >-
+      Cleartext HTTP traffic is explicitly enabled in AndroidManifest or Network Security Config
+      (CWE-319 / OWASP MASVS-NETWORK-1). Disable cleartext traffic across all build variants.
+    pattern-regex: '(?:android:usesCleartextTraffic|cleartextTrafficPermitted)\s*=\s*"true"'
+    paths:
+      include:
+        - "**/*.xml"
+    metadata:
+      category: security
+      cwe: "CWE-319: Cleartext Transmission of Sensitive Information"
+      masvs: "MASVS-NETWORK-1"

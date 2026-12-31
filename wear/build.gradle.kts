@@ -46,6 +46,14 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+
+    lint {
+        lintConfig = rootProject.file("config/lint/lint-security.xml")
+        sarifReport = true
+        htmlReport = true
+        checkDependencies = true
+        abortOnError = true
+    }
 }
 
 dependencies {

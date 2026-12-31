@@ -1,0 +1,38 @@
+title = "MedRemind Gitleaks Secret Scanning Configuration"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "android-hardcoded-keystore-password"
+description = "Hardcoded Android signing storePassword or keyPassword in Gradle/properties files"
+regex = '''(?i)\b(?:storePassword|keyPassword)\s*(?:=|:)\s*["']([^"'$\s]{6,})["']'''
+secretGroup = 1
+keywords = ["storepassword", "keypassword"]
+tags = ["android", "signing", "keystore"]
+
+[[rules]]
+id = "google-cloud-or-firebase-api-key"
+description = "Google Cloud / Firebase / Android API Key (AIza...)"
+regex = '''\b(AIza[0-9A-Za-z\-_]{35})\b'''
+secretGroup = 1
+keywords = ["aiza"]
+tags = ["google", "firebase", "android"]
+
+[[rules]]
+id = "android-jks-or-keystore-base64"
+description = "Base64-encoded Java KeyStore (JKS) or PKCS#12 blob committed in config"
+regex = '''(?i)(?:keystore|signing_key)[_a-z0-9]*\s*[:=]\s*["']?((?:/+3rj|MII[A-Za-z0-9+/]{40,})[A-Za-z0-9+/=]{40,})'''
+secretGroup = 1
+keywords = ["keystore", "signing_key"]
+tags = ["android", "keystore"]
+
+[allowlist]
+description = "Allowlist documented public Australian Dept. of Health PBS API v3 anonymous catalog key"
+regexTarget = "line"
+regexes = [
+  '''PUBLIC_SUBSCRIPTION_KEY\s*=\s*"2384af7c667342ceb5a736fe29f1dc6b"'''
+]
+paths = [
+  '''^gradle/wrapper/gradle-wrapper\.jar$'''
+]
