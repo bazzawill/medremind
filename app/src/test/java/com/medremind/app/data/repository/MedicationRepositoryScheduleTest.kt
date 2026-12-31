@@ -4,6 +4,7 @@ import com.medremind.app.data.local.DoseLogEntity
 import com.medremind.app.data.local.MedicationEntity
 import com.medremind.app.data.local.MedicationScheduleEntity
 import com.medremind.app.data.local.MedicationWithSchedules
+import com.medremind.shared.WearPaths
 import com.medremind.shared.model.DoseStatus
 import com.medremind.shared.model.ScheduleType
 import com.medremind.shared.schedule.DayOfWeekMask
@@ -98,5 +99,21 @@ class MedicationRepositoryScheduleTest {
 
         assertEquals(DoseStatus.UPCOMING, doses[2].status)
         assertEquals("Metformin", doses[2].medicationName)
+    }
+
+    @Test
+    fun sanitizeText_trimsAndCapsMedicationFieldsAtConfiguredLimits() {
+        val rawName = "   " + "M".repeat(250) + "   "
+        val sanitizedName = MedicationRepository.sanitizeText(
+            rawName,
+            WearPaths.MAX_MEDICATION_NAME_LENGTH
+        )
+        assertEquals(WearPaths.MAX_MEDICATION_NAME_LENGTH, sanitizedName.length)
+
+        val rawInstructions = "  Take with food  "
+        assertEquals(
+            "Take with food",
+            MedicationRepository.sanitizeText(rawInstructions, WearPaths.MAX_INSTRUCTIONS_LENGTH)
+        )
     }
 }

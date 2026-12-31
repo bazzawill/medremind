@@ -11,7 +11,8 @@ data class ReminderSettings(
     val defaultRepeatIntervalMinutes: Int = WearPaths.DEFAULT_REPEAT_INTERVAL_MINUTES,
     val maxReminderHours: Int = WearPaths.DEFAULT_MAX_REMINDER_HOURS,
     val vibrateEnabled: Boolean = true,
-    val soundEnabled: Boolean = true
+    val soundEnabled: Boolean = true,
+    val showMedicationDetailsOnLockScreen: Boolean = false
 )
 
 data class PbsCatalogMetadata(
@@ -34,13 +35,14 @@ class AppPreferences(context: Context) {
         defaultRepeatIntervalMinutes = prefs.getInt(
             KEY_REPEAT_MINUTES,
             WearPaths.DEFAULT_REPEAT_INTERVAL_MINUTES
-        ).coerceAtLeast(1),
+        ).coerceIn(1, WearPaths.MAX_REPEAT_INTERVAL_MINUTES),
         maxReminderHours = prefs.getInt(
             KEY_MAX_REMINDER_HOURS,
             WearPaths.DEFAULT_MAX_REMINDER_HOURS
-        ).coerceAtLeast(1),
+        ).coerceIn(1, 48),
         vibrateEnabled = prefs.getBoolean(KEY_VIBRATE, true),
-        soundEnabled = prefs.getBoolean(KEY_SOUND, true)
+        soundEnabled = prefs.getBoolean(KEY_SOUND, true),
+        showMedicationDetailsOnLockScreen = prefs.getBoolean(KEY_SHOW_LOCKSCREEN_DETAILS, false)
     )
 
     private fun readPbsMetadata(): PbsCatalogMetadata = PbsCatalogMetadata(
@@ -52,10 +54,14 @@ class AppPreferences(context: Context) {
     fun updateSettings(transform: (ReminderSettings) -> ReminderSettings) {
         val updated = transform(_settings.value)
         prefs.edit()
-            .putInt(KEY_REPEAT_MINUTES, updated.defaultRepeatIntervalMinutes.coerceAtLeast(1))
-            .putInt(KEY_MAX_REMINDER_HOURS, updated.maxReminderHours.coerceAtLeast(1))
+            .putInt(
+                KEY_REPEAT_MINUTES,
+                updated.defaultRepeatIntervalMinutes.coerceIn(1, WearPaths.MAX_REPEAT_INTERVAL_MINUTES)
+            )
+            .putInt(KEY_MAX_REMINDER_HOURS, updated.maxReminderHours.coerceIn(1, 48))
             .putBoolean(KEY_VIBRATE, updated.vibrateEnabled)
             .putBoolean(KEY_SOUND, updated.soundEnabled)
+            .putBoolean(KEY_SHOW_LOCKSCREEN_DETAILS, updated.showMedicationDetailsOnLockScreen)
             .apply()
         _settings.value = updated
     }
@@ -80,6 +86,7 @@ class AppPreferences(context: Context) {
         private const val KEY_MAX_REMINDER_HOURS = "max_reminder_hours"
         private const val KEY_VIBRATE = "vibrate_enabled"
         private const val KEY_SOUND = "sound_enabled"
+        private const val KEY_SHOW_LOCKSCREEN_DETAILS = "show_medication_details_on_lockscreen"
         private const val KEY_PBS_LAST_SYNCED = "pbs_last_synced_millis"
         private const val KEY_PBS_SCHEDULE_CODE = "pbs_schedule_code"
         private const val KEY_PBS_ITEM_COUNT = "pbs_item_count"

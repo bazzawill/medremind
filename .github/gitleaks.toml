@@ -31,7 +31,8 @@ tags = ["android", "keystore"]
 description = "Allowlist documented public Australian Dept. of Health PBS API v3 anonymous catalog key"
 regexTarget = "line"
 regexes = [
-  '''PUBLIC_SUBSCRIPTION_KEY\s*=\s*"2384af7c667342ceb5a736fe29f1dc6b"'''
+  '''PUBLIC_SUBSCRIPTION_KEY\s*=\s*"2384af7c667342ceb5a736fe29f1dc6b"''',
+  '''\.orElse\("2384af7c667342ceb5a736fe29f1dc6b"\)'''
 ]
 paths = [
   '''^gradle/wrapper/gradle-wrapper\.jar$'''

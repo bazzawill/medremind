@@ -3,6 +3,7 @@ package com.medremind.app.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.medremind.app.MedRemindApplication
 import com.medremind.shared.model.DoseStatus
 import com.medremind.shared.model.WearDoseAlertPayload
@@ -28,103 +29,111 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         if (medicationId <= 0L || scheduleId <= 0L || scheduledTimeMillis <= 0L) return
 
         val pendingResult = goAsync()
-        val app = context.applicationContext as MedRemindApplication
+        val app = context.applicationContext as? MedRemindApplication ?: run {
+            pendingResult.finish()
+            return
+        }
 
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val nowMillis = System.currentTimeMillis()
-                val repository = app.repository
-                val scheduler = app.alarmScheduler
-                val notificationManager = app.notificationManager
-                val settings = app.preferences.settings.value
+                runCatching {
+                    val nowMillis = System.currentTimeMillis()
+                    val repository = app.repository
+                    val scheduler = app.alarmScheduler
+                    val notificationManager = app.notificationManager
+                    val settings = app.preferences.settings.value
 
-                val med = repository.getMedicationById(medicationId)
-                val schedule = repository.getScheduleById(scheduleId)
+                    val med = repository.getMedicationById(medicationId)
+                    val schedule = repository.getScheduleById(scheduleId)
 
-                // Always arm the next occurrence (e.g., tomorrow) when the initial dose alarm fires
-                if (action == ACTION_DOSE_DUE && med != null && med.isActive && schedule != null && schedule.isEnabled) {
-                    scheduler.scheduleNextOccurrence(
-                        schedule = schedule,
-                        afterMillis = maxOf(scheduledTimeMillis + 1_000L, nowMillis)
-                    )
-                }
+                    // Always arm the next occurrence (e.g., tomorrow) when the initial dose alarm fires
+                    if (action == ACTION_DOSE_DUE && med != null && med.isActive && schedule != null && schedule.isEnabled) {
+                        scheduler.scheduleNextOccurrence(
+                            schedule = schedule,
+                            afterMillis = maxOf(scheduledTimeMillis + 1_000L, nowMillis)
+                        )
+                    }
 
-                if (med == null || !med.isActive) {
-                    scheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
-                    notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
-                    return@launch
-                }
-
-                val existingLog = repository.getDoseLog(medicationId, scheduleId, scheduledTimeMillis)
-                if (existingLog != null) {
-                    val status = existingLog.parsedStatus()
-                    if (status == DoseStatus.TAKEN || status == DoseStatus.SKIPPED) {
+                    if (med == null || !med.isActive) {
                         scheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
                         notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
-                        return@launch
+                        return@runCatching
                     }
-                }
 
-                // Record reminder attempt & keep dose DUE
-                val updatedLog = repository.recordDoseReminded(
-                    medication = med,
-                    scheduleId = scheduleId,
-                    scheduledTimeMillis = scheduledTimeMillis,
-                    nowMillis = nowMillis
-                )
+                    val existingLog = repository.getDoseLog(medicationId, scheduleId, scheduledTimeMillis)
+                    if (existingLog != null) {
+                        val status = existingLog.parsedStatus()
+                        if (status == DoseStatus.TAKEN || status == DoseStatus.SKIPPED) {
+                            scheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
+                            notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
+                            return@runCatching
+                        }
+                    }
 
-                // Trigger custom ~5.2s increasing-intensity alert directly on paired Wear OS watch
-                val scheduledTimeFormatted = Instant.ofEpochMilli(scheduledTimeMillis)
-                    .atZone(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+                    // Record reminder attempt & keep dose DUE
+                    val updatedLog = repository.recordDoseReminded(
+                        medication = med,
+                        scheduleId = scheduleId,
+                        scheduledTimeMillis = scheduledTimeMillis,
+                        nowMillis = nowMillis
+                    )
 
-                val deliveredToWearApp = app.wearSyncManager.sendDoseAlertToWatch(
-                    WearDoseAlertPayload(
-                        doseKey = updatedLog.doseKey,
+                    // Trigger custom ~5.2s increasing-intensity alert directly on paired Wear OS watch
+                    val scheduledTimeFormatted = Instant.ofEpochMilli(scheduledTimeMillis)
+                        .atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("h:mm a", Locale.getDefault()))
+
+                    val deliveredToWearApp = app.wearSyncManager.sendDoseAlertToWatch(
+                        WearDoseAlertPayload(
+                            doseKey = updatedLog.doseKey,
+                            medicationId = med.id,
+                            scheduleId = scheduleId,
+                            medicationName = med.name,
+                            dosage = med.dosage,
+                            instructions = med.instructions,
+                            scheduledTimeMillis = scheduledTimeMillis,
+                            scheduledTimeFormatted = scheduledTimeFormatted,
+                            reminderCount = updatedLog.reminderCount,
+                            repeatIntervalMinutes = med.repeatIntervalMinutes,
+                            isTest = false
+                        )
+                    )
+
+                    // Pop notification on phone (and bridge to non-Wear watches if companion app isn't reachable)
+                    notificationManager.showDoseNotification(
                         medicationId = med.id,
                         scheduleId = scheduleId,
+                        scheduledTimeMillis = scheduledTimeMillis,
                         medicationName = med.name,
                         dosage = med.dosage,
                         instructions = med.instructions,
-                        scheduledTimeMillis = scheduledTimeMillis,
-                        scheduledTimeFormatted = scheduledTimeFormatted,
                         reminderCount = updatedLog.reminderCount,
                         repeatIntervalMinutes = med.repeatIntervalMinutes,
-                        isTest = false
+                        localOnly = deliveredToWearApp,
+                        showDetailsOnLockScreen = settings.showMedicationDetailsOnLockScreen
                     )
-                )
 
-                // Pop notification on phone (and bridge to non-Wear watches if companion app isn't reachable)
-                notificationManager.showDoseNotification(
-                    medicationId = med.id,
-                    scheduleId = scheduleId,
-                    scheduledTimeMillis = scheduledTimeMillis,
-                    medicationName = med.name,
-                    dosage = med.dosage,
-                    instructions = med.instructions,
-                    reminderCount = updatedLog.reminderCount,
-                    repeatIntervalMinutes = med.repeatIntervalMinutes,
-                    localOnly = deliveredToWearApp
-                )
+                    // Schedule the next 10-minute (or custom interval) nag alarm until marked taken
+                    if (ScheduleCalculator.shouldContinueReminding(
+                            scheduledTimeMillis = scheduledTimeMillis,
+                            nowMillis = nowMillis,
+                            maxReminderHours = settings.maxReminderHours
+                        )
+                    ) {
+                        scheduler.scheduleRepeatReminder(
+                            medicationId = med.id,
+                            scheduleId = scheduleId,
+                            scheduledTimeMillis = scheduledTimeMillis,
+                            delayMinutes = med.repeatIntervalMinutes,
+                            nowMillis = nowMillis
+                        )
+                    }
 
-                // Schedule the next 10-minute (or custom interval) nag alarm until marked taken
-                if (ScheduleCalculator.shouldContinueReminding(
-                        scheduledTimeMillis = scheduledTimeMillis,
-                        nowMillis = nowMillis,
-                        maxReminderHours = settings.maxReminderHours
-                    )
-                ) {
-                    scheduler.scheduleRepeatReminder(
-                        medicationId = med.id,
-                        scheduleId = scheduleId,
-                        scheduledTimeMillis = scheduledTimeMillis,
-                        delayMinutes = med.repeatIntervalMinutes,
-                        nowMillis = nowMillis
-                    )
+                    // Push updated DUE status to Wear OS watch app
+                    app.wearSyncManager.syncTodayDoses()
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed handling dose alarm $action", err)
                 }
-
-                // Push updated DUE status to Wear OS watch app
-                app.wearSyncManager.syncTodayDoses()
             } finally {
                 pendingResult.finish()
             }
@@ -132,6 +141,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val TAG = "DoseAlarmReceiver"
         const val ACTION_DOSE_DUE = "com.medremind.app.action.DOSE_DUE"
         const val ACTION_DOSE_REPEAT = "com.medremind.app.action.DOSE_REPEAT"
     }

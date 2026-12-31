@@ -47,7 +47,7 @@ class DoseNotificationManager(private val context: Context) {
             enableVibration(true)
             vibrationPattern = longArrayOf(0, 350, 200, 350, 200, 350)
             setSound(soundUri, audioAttributes)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             setBypassDnd(true)
         }
         manager.createNotificationChannel(channel)
@@ -74,7 +74,8 @@ class DoseNotificationManager(private val context: Context) {
         instructions: String,
         reminderCount: Int,
         repeatIntervalMinutes: Int,
-        localOnly: Boolean = false
+        localOnly: Boolean = false,
+        showDetailsOnLockScreen: Boolean = false
     ) {
         if (!hasNotificationPermission()) return
 
@@ -152,6 +153,29 @@ class DoseNotificationManager(private val context: Context) {
             .addAction(skipAction)
 
         val nowMillis = System.currentTimeMillis()
+        val redactedSubtitle = if (reminderCount <= 1) {
+            "Dose due ($scheduledTimeText) — unlock to view medication details"
+        } else {
+            "Reminder #$reminderCount • Dose due since $scheduledTimeText"
+        }
+        val publicRedactedNotification = NotificationCompat.Builder(context, CHANNEL_ID_REMINDERS)
+            .setSmallIcon(R.drawable.ic_medication_24)
+            .setContentTitle("Medication Reminder")
+            .setContentText(redactedSubtitle)
+            .setWhen(nowMillis)
+            .setShowWhen(true)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(openAppPendingIntent)
+            .build()
+
+        val visibility = if (showDetailsOnLockScreen) {
+            // nosemgrep: medremind-phi-public-lockscreen-notification
+            NotificationCompat.VISIBILITY_PUBLIC
+        } else {
+            NotificationCompat.VISIBILITY_PRIVATE
+        }
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_REMINDERS)
             .setSmallIcon(R.drawable.ic_medication_24)
             .setContentTitle(title)
@@ -161,7 +185,8 @@ class DoseNotificationManager(private val context: Context) {
             .setShowWhen(true)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(visibility)
+            .setPublicVersion(publicRedactedNotification)
             .setLocalOnly(localOnly) // Bridges automatically unless Wear OS app is handling native escalating buzz
             .setOnlyAlertOnce(false) // Re-alert with sound & vibration every 10 minutes
             .setAutoCancel(false) // Only dismiss when explicitly marked taken/skipped
@@ -205,6 +230,15 @@ class DoseNotificationManager(private val context: Context) {
 
         notificationManager.cancel(TEST_NOTIFICATION_ID)
 
+        val publicTestNotification = NotificationCompat.Builder(context, CHANNEL_ID_REMINDERS)
+            .setSmallIcon(R.drawable.ic_medication_24)
+            .setContentTitle("MedRemind Test Alert")
+            .setContentText("Test reminder alert active.")
+            .setWhen(now)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .build()
+
         val notification = NotificationCompat.Builder(context, CHANNEL_ID_REMINDERS)
             .setSmallIcon(R.drawable.ic_medication_24)
             .setContentTitle("MedRemind Test Alert")
@@ -212,7 +246,8 @@ class DoseNotificationManager(private val context: Context) {
             .setWhen(now)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(publicTestNotification)
             .setLocalOnly(localOnly)
             .setOnlyAlertOnce(false)
             .setDefaults(NotificationCompat.DEFAULT_ALL)

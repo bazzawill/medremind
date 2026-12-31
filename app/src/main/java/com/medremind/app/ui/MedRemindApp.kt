@@ -130,6 +130,7 @@ fun MedRemindApp(viewModel: MedRemindViewModel) {
                     canScheduleExactAlarms = viewModel::canScheduleExactAlarms,
                     onDefaultRepeatMinutesChanged = viewModel::updateDefaultRepeatMinutes,
                     onMaxReminderHoursChanged = viewModel::updateMaxReminderHours,
+                    onShowLockScreenDetailsChanged = viewModel::updateShowMedicationDetailsOnLockScreen,
                     onSendTestNotification = viewModel::sendTestNotification,
                     onSyncWatchNow = viewModel::syncWatchNow,
                     onRefreshPbsCatalog = viewModel::refreshPbsCatalog

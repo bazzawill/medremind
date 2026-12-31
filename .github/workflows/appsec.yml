@@ -267,8 +267,8 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
-      - name: Run unit tests and Android Security Lint (:shared, :app, :wear)
-        run: ./gradlew :shared:test testDebugUnitTest lintDebug --no-daemon
+      - name: Run unit tests, Android Security Lint, and R8 release shrinking check (:shared, :app, :wear)
+        run: ./gradlew :shared:test testDebugUnitTest lintDebug assembleRelease --no-daemon
 
       - name: Upload :app Android Lint SARIF to GitHub Code Scanning
         if: always() && hashFiles('app/build/reports/lint-results-debug.sarif') != ''

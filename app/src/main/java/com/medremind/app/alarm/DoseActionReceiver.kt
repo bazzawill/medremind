@@ -3,6 +3,7 @@ package com.medremind.app.alarm
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.medremind.app.MedRemindApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,14 +18,16 @@ class DoseActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val action = intent.action ?: return
-        val app = context.applicationContext as MedRemindApplication
+        val app = context.applicationContext as? MedRemindApplication ?: return
 
         if (action == ACTION_DISMISS_TEST) {
             app.notificationManager.cancelTestNotification()
             val pendingResult = goAsync()
             CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                 try {
-                    app.wearSyncManager.cancelWatchAlert("test_watch_alert", isTest = true)
+                    runCatching {
+                        app.wearSyncManager.cancelWatchAlert("test_watch_alert", isTest = true)
+                    }
                 } finally {
                     pendingResult.finish()
                 }
@@ -42,17 +45,21 @@ class DoseActionReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                when (action) {
-                    ACTION_MARK_TAKEN -> app.repository.markDoseTaken(
-                        medicationId = medicationId,
-                        scheduleId = scheduleId,
-                        scheduledTimeMillis = scheduledTimeMillis
-                    )
-                    ACTION_SKIP_DOSE -> app.repository.markDoseSkipped(
-                        medicationId = medicationId,
-                        scheduleId = scheduleId,
-                        scheduledTimeMillis = scheduledTimeMillis
-                    )
+                runCatching {
+                    when (action) {
+                        ACTION_MARK_TAKEN -> app.repository.markDoseTaken(
+                            medicationId = medicationId,
+                            scheduleId = scheduleId,
+                            scheduledTimeMillis = scheduledTimeMillis
+                        )
+                        ACTION_SKIP_DOSE -> app.repository.markDoseSkipped(
+                            medicationId = medicationId,
+                            scheduleId = scheduleId,
+                            scheduledTimeMillis = scheduledTimeMillis
+                        )
+                    }
+                }.onFailure { err ->
+                    Log.e(TAG, "Failed handling dose notification action $action", err)
                 }
             } finally {
                 pendingResult.finish()
@@ -61,6 +68,8 @@ class DoseActionReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        private const val TAG = "DoseActionReceiver"
+
         const val ACTION_MARK_TAKEN = "com.medremind.app.action.MARK_TAKEN"
         const val ACTION_SKIP_DOSE = "com.medremind.app.action.SKIP_DOSE"
         const val ACTION_DISMISS_TEST = "com.medremind.app.action.DISMISS_TEST"

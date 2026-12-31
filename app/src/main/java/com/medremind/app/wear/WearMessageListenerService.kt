@@ -23,11 +23,20 @@ class WearMessageListenerService : WearableListenerService() {
     override fun onMessageReceived(messageEvent: MessageEvent) {
         val app = applicationContext as? MedRemindApplication ?: return
 
+        if (messageEvent.data.size > WearPaths.MAX_WEAR_PAYLOAD_BYTES) {
+            Log.w(TAG, "Ignoring oversized wearable message (${messageEvent.data.size} bytes)")
+            return
+        }
+
         when (messageEvent.path) {
             WearPaths.PATH_MARK_TAKEN -> {
                 val request = runCatching {
                     WearJson.decodeActionRequest(messageEvent.data)
                 }.getOrNull() ?: return
+                if (!request.isValid()) {
+                    Log.w(TAG, "Ignoring invalid WearDoseActionRequest")
+                    return
+                }
 
                 scope.launch {
                     runCatching {

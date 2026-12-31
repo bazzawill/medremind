@@ -9,6 +9,7 @@ import com.medremind.app.data.local.MedicationEntity
 import com.medremind.app.data.local.MedicationScheduleEntity
 import com.medremind.app.data.local.MedicationWithSchedules
 import com.medremind.app.notification.DoseNotificationManager
+import com.medremind.shared.WearPaths
 import com.medremind.shared.model.DoseStatus
 import com.medremind.shared.model.ScheduleType
 import com.medremind.shared.model.WearDoseItem
@@ -147,6 +148,12 @@ class MedicationRepository(
         val nowMillis = System.currentTimeMillis()
         val medicationId: Long
 
+        val safeName = sanitizeText(name, WearPaths.MAX_MEDICATION_NAME_LENGTH)
+        require(safeName.isNotEmpty()) { "Medication name must not be blank" }
+        val safeDosage = sanitizeText(dosage, WearPaths.MAX_DOSAGE_LENGTH)
+        val safeInstructions = sanitizeText(instructions, WearPaths.MAX_INSTRUCTIONS_LENGTH)
+        val safeRepeatMinutes = repeatIntervalMinutes.coerceIn(1, WearPaths.MAX_REPEAT_INTERVAL_MINUTES)
+
         if (existingId != null && existingId > 0L) {
             val existing = medicationDao.getByIdWithSchedules(existingId)
             if (existing != null) {
@@ -163,11 +170,11 @@ class MedicationRepository(
             medicationDao.updateMedication(
                 MedicationEntity(
                     id = existingId,
-                    name = name.trim(),
-                    dosage = dosage.trim(),
-                    instructions = instructions.trim(),
+                    name = safeName,
+                    dosage = safeDosage,
+                    instructions = safeInstructions,
                     colorHex = colorHex,
-                    repeatIntervalMinutes = repeatIntervalMinutes.coerceAtLeast(1),
+                    repeatIntervalMinutes = safeRepeatMinutes,
                     isActive = isActive,
                     createdAtMillis = existing?.medication?.createdAtMillis ?: nowMillis
                 )
@@ -177,11 +184,11 @@ class MedicationRepository(
         } else {
             medicationId = medicationDao.insertMedication(
                 MedicationEntity(
-                    name = name.trim(),
-                    dosage = dosage.trim(),
-                    instructions = instructions.trim(),
+                    name = safeName,
+                    dosage = safeDosage,
+                    instructions = safeInstructions,
                     colorHex = colorHex,
-                    repeatIntervalMinutes = repeatIntervalMinutes.coerceAtLeast(1),
+                    repeatIntervalMinutes = safeRepeatMinutes,
                     isActive = isActive,
                     createdAtMillis = nowMillis
                 )
@@ -191,11 +198,11 @@ class MedicationRepository(
         val scheduleEntities = schedules.map { draft ->
             MedicationScheduleEntity(
                 medicationId = medicationId,
-                hour = draft.hour,
-                minute = draft.minute,
+                hour = draft.hour.coerceIn(0, 23),
+                minute = draft.minute.coerceIn(0, 59),
                 scheduleType = draft.scheduleType.name,
                 daysOfWeekMask = draft.daysOfWeekMask,
-                intervalDays = draft.intervalDays.coerceAtLeast(1),
+                intervalDays = draft.intervalDays.coerceIn(1, WearPaths.MAX_INTERVAL_DAYS),
                 startEpochDay = draft.startEpochDay,
                 isEnabled = draft.isEnabled
             )
@@ -291,6 +298,16 @@ class MedicationRepository(
     ) {
         val med = medicationDao.getMedicationById(medicationId)
         val key = ScheduleCalculator.doseKey(medicationId, scheduleId, scheduledTimeMillis)
+        if (med == null) {
+            // Medication was deleted before this notification/watch action arrived;
+            // clean up stale alarms/alerts without violating DoseLogEntity's ForeignKey constraint.
+            alarmScheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
+            alarmScheduler.cancelDueAlarm(medicationId, scheduleId, scheduledTimeMillis)
+            notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
+            onCancelWatchAlert(key)
+            onStateChanged()
+            return
+        }
         val existing = doseLogDao.getByDoseKey(key)
 
         doseLogDao.upsert(
@@ -299,8 +316,8 @@ class MedicationRepository(
                 doseKey = key,
                 medicationId = medicationId,
                 scheduleId = scheduleId,
-                medicationNameSnapshot = med?.name ?: existing?.medicationNameSnapshot ?: "Medication",
-                dosageSnapshot = med?.dosage ?: existing?.dosageSnapshot ?: "",
+                medicationNameSnapshot = med.name,
+                dosageSnapshot = med.dosage,
                 scheduledTimeMillis = scheduledTimeMillis,
                 status = DoseStatus.TAKEN.name,
                 takenAtMillis = nowMillis,
@@ -316,7 +333,7 @@ class MedicationRepository(
         onCancelWatchAlert(key)
 
         // If marked taken early, ensure the next future dose (e.g., tomorrow) is armed
-        if (scheduledTimeMillis > nowMillis && med != null && med.isActive) {
+        if (scheduledTimeMillis > nowMillis && med.isActive) {
             val schedule = medicationDao.getScheduleById(scheduleId)
             if (schedule != null && schedule.isEnabled) {
                 alarmScheduler.scheduleNextOccurrence(schedule, scheduledTimeMillis + 1_000L)
@@ -334,6 +351,14 @@ class MedicationRepository(
     ) {
         val med = medicationDao.getMedicationById(medicationId)
         val key = ScheduleCalculator.doseKey(medicationId, scheduleId, scheduledTimeMillis)
+        if (med == null) {
+            alarmScheduler.cancelRepeatReminder(medicationId, scheduleId, scheduledTimeMillis)
+            alarmScheduler.cancelDueAlarm(medicationId, scheduleId, scheduledTimeMillis)
+            notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
+            onCancelWatchAlert(key)
+            onStateChanged()
+            return
+        }
         val existing = doseLogDao.getByDoseKey(key)
 
         doseLogDao.upsert(
@@ -342,8 +367,8 @@ class MedicationRepository(
                 doseKey = key,
                 medicationId = medicationId,
                 scheduleId = scheduleId,
-                medicationNameSnapshot = med?.name ?: existing?.medicationNameSnapshot ?: "Medication",
-                dosageSnapshot = med?.dosage ?: existing?.dosageSnapshot ?: "",
+                medicationNameSnapshot = med.name,
+                dosageSnapshot = med.dosage,
                 scheduledTimeMillis = scheduledTimeMillis,
                 status = DoseStatus.SKIPPED.name,
                 takenAtMillis = null,
@@ -357,7 +382,7 @@ class MedicationRepository(
         notificationManager.cancelDoseNotification(medicationId, scheduleId, scheduledTimeMillis)
         onCancelWatchAlert(key)
 
-        if (scheduledTimeMillis > nowMillis && med != null && med.isActive) {
+        if (scheduledTimeMillis > nowMillis && med.isActive) {
             val schedule = medicationDao.getScheduleById(scheduleId)
             if (schedule != null && schedule.isEnabled) {
                 alarmScheduler.scheduleNextOccurrence(schedule, scheduledTimeMillis + 1_000L)
@@ -411,6 +436,9 @@ class MedicationRepository(
     }
 
     companion object {
+        internal fun sanitizeText(input: String, maxLength: Int): String =
+            input.trim().take(maxLength.coerceAtLeast(0))
+
         internal fun buildScheduledDosesForDate(
             meds: List<MedicationWithSchedules>,
             logs: List<DoseLogEntity>,
