@@ -204,8 +204,9 @@ jobs:
       - name: Install Semgrep via pipx
         run: |
           pipx install semgrep
-          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
-          "${HOME}/.local/bin/semgrep" --version
+          PIPX_BIN="$(pipx environment --value PIPX_BIN_DIR)"
+          echo "${PIPX_BIN}" >> "${GITHUB_PATH}"
+          "${PIPX_BIN}/semgrep" --version
 
       - name: Run Semgrep SAST (Kotlin, Java, OWASP, and Custom Android/PHI Rules)
         run: |
