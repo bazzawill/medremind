@@ -169,6 +169,10 @@ class MedRemindViewModel(
         app.preferences.updateSettings { it.copy(maxReminderHours = hours) }
     }
 
+    fun updateShowMedicationDetailsOnLockScreen(enabled: Boolean) {
+        app.preferences.updateSettings { it.copy(showMedicationDetailsOnLockScreen = enabled) }
+    }
+
     fun sendTestNotification() {
         viewModelScope.launch {
             val deliveredToWearApp = app.wearSyncManager.sendDoseAlertToWatch(

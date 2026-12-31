@@ -1,6 +1,7 @@
 package com.medremind.app
 
 import android.app.Application
+import android.os.UserManager
 import com.medremind.app.alarm.DoseAlarmScheduler
 import com.medremind.app.data.local.AppPreferences
 import com.medremind.app.data.local.MedRemindDatabase
@@ -41,6 +42,11 @@ class MedRemindApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+
+        val userManager = getSystemService(UserManager::class.java)
+        if (userManager != null && !userManager.isUserUnlocked) {
+            return
+        }
 
         database = MedRemindDatabase.getInstance(this)
         preferences = AppPreferences(this)

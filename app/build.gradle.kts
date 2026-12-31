@@ -21,11 +21,18 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        // Official public PBS API v3 catalog subscription key (overridable via -Ppbs.subscriptionKey)
+        val pbsPublicKey = providers.gradleProperty("pbs.subscriptionKey")
+            .orElse("2384af7c667342ceb5a736fe29f1dc6b")
+            .get()
+        buildConfigField("String", "PBS_PUBLIC_SUBSCRIPTION_KEY", "\"$pbsPublicKey\"")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -44,6 +51,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {

@@ -90,7 +90,7 @@ object WearAlertController {
             // our custom ~5.2-second escalating Vibrator waveform.
             enableVibration(false)
             setVibrationPattern(null)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
             setBypassDnd(false)
         }
         manager.createNotificationChannel(channel)
@@ -229,15 +229,29 @@ object WearAlertController {
                 requestCodeOffset = 2
             )
 
+            val nowMillis = System.currentTimeMillis()
+            val publicRedactedNotification = NotificationCompat.Builder(context, CHANNEL_ID_WEAR_ALERTS)
+                .setSmallIcon(R.drawable.ic_medication_24)
+                .setContentTitle("Medication Reminder")
+                .setContentText(subtitle)
+                .setWhen(nowMillis)
+                .setShowWhen(true)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_REMINDER)
+                .setSilent(true)
+                .setContentIntent(fullScreenPendingIntent)
+                .build()
+
             val notification = NotificationCompat.Builder(context, CHANNEL_ID_WEAR_ALERTS)
                 .setSmallIcon(R.drawable.ic_medication_24)
                 .setContentTitle(title)
                 .setContentText(subtitle)
-                .setWhen(System.currentTimeMillis())
+                .setWhen(nowMillis)
                 .setShowWhen(true)
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicRedactedNotification)
                 .setOngoing(!payload.isTest)
                 .setAutoCancel(false)
                 .setSilent(true) // Custom vibration is driven directly below

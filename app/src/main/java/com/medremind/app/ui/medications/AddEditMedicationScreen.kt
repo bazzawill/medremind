@@ -73,6 +73,7 @@ import com.medremind.app.data.local.MedicationWithSchedules
 import com.medremind.app.data.pbs.PbsMedicationSuggestion
 import com.medremind.app.data.repository.ScheduleDraft
 import com.medremind.app.ui.theme.MedicationColorPalette
+import com.medremind.shared.WearPaths
 import com.medremind.shared.model.ScheduleType
 import com.medremind.shared.schedule.DayOfWeekMask
 import kotlinx.coroutines.delay
@@ -231,7 +232,7 @@ fun AddEditMedicationScreen(
                 OutlinedTextField(
                     value = name,
                     onValueChange = {
-                        name = it
+                        name = it.take(WearPaths.MAX_MEDICATION_NAME_LENGTH)
                         suppressSuggestions = false
                         validationError = null
                         if (it.isBlank()) {
@@ -308,7 +309,7 @@ fun AddEditMedicationScreen(
                                         .clickable {
                                             suppressSuggestions = true
                                             pbsSuggestions = emptyList()
-                                            name = suggestion.autofillName
+                                            name = suggestion.autofillName.take(WearPaths.MAX_MEDICATION_NAME_LENGTH)
                                             suggestedRoute = suggestion.route
                                             validationError = null
                                             scope.launch {
@@ -318,7 +319,7 @@ fun AddEditMedicationScreen(
                                                 )
                                                 suggestedStrengths = forms
                                                 if (forms.size == 1 && dosage.isBlank()) {
-                                                    dosage = forms.first()
+                                                    dosage = forms.first().take(WearPaths.MAX_DOSAGE_LENGTH)
                                                 }
                                             }
                                         }
@@ -365,7 +366,7 @@ fun AddEditMedicationScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
                     value = dosage,
-                    onValueChange = { dosage = it },
+                    onValueChange = { dosage = it.take(WearPaths.MAX_DOSAGE_LENGTH) },
                     label = { Text("Dosage / Strength") },
                     placeholder = { Text("e.g., Tablet 500 mg, 1 tablet") },
                     singleLine = true,
@@ -390,7 +391,7 @@ fun AddEditMedicationScreen(
                         suggestedStrengths.take(12).forEach { form ->
                             FilterChip(
                                 selected = dosage.equals(form, ignoreCase = true),
-                                onClick = { dosage = form },
+                                onClick = { dosage = form.take(WearPaths.MAX_DOSAGE_LENGTH) },
                                 label = {
                                     Text(
                                         text = form,
@@ -406,7 +407,7 @@ fun AddEditMedicationScreen(
 
             OutlinedTextField(
                 value = instructions,
-                onValueChange = { instructions = it },
+                onValueChange = { instructions = it.take(WearPaths.MAX_INSTRUCTIONS_LENGTH) },
                 label = { Text("Instructions (optional)") },
                 placeholder = { Text("e.g., Take with food and water") },
                 maxLines = 2,

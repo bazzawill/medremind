@@ -40,10 +40,16 @@ class WearDataListenerService : WearableListenerService() {
         if (path != WearPaths.PATH_DOSE_ALERT) {
             return super.onRequest(nodeId, path, data)
         }
+        if (data.size > WearPaths.MAX_WEAR_PAYLOAD_BYTES) {
+            return Tasks.forResult("INVALID".toByteArray(Charsets.UTF_8))
+        }
 
         val payload = runCatching {
             WearJson.decodeDoseAlert(data)
-        }.getOrNull() ?: return Tasks.forResult("INVALID".toByteArray(Charsets.UTF_8))
+        }.getOrNull()
+        if (payload == null || !payload.isValid()) {
+            return Tasks.forResult("INVALID".toByteArray(Charsets.UTF_8))
+        }
 
         val outcome = WearAlertController.handleIncomingDoseAlert(
             context = applicationContext,
@@ -54,11 +60,14 @@ class WearDataListenerService : WearableListenerService() {
     }
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
+        if (messageEvent.data.size > WearPaths.MAX_WEAR_PAYLOAD_BYTES) return
+
         when (messageEvent.path) {
             WearPaths.PATH_DOSE_ALERT -> {
                 val payload = runCatching {
                     WearJson.decodeDoseAlert(messageEvent.data)
                 }.getOrNull() ?: return
+                if (!payload.isValid()) return
                 WearAlertController.handleIncomingDoseAlert(
                     context = applicationContext,
                     payload = payload,
@@ -70,6 +79,7 @@ class WearDataListenerService : WearableListenerService() {
                 val payload = runCatching {
                     WearJson.decodeCancelAlert(messageEvent.data)
                 }.getOrNull() ?: return
+                if (!payload.isValid()) return
                 WearAlertController.cancelAlert(
                     context = applicationContext,
                     doseKey = payload.doseKey,

@@ -1,5 +1,6 @@
 package com.medremind.shared.schedule
 
+import com.medremind.shared.WearPaths
 import com.medremind.shared.model.DoseStatus
 import com.medremind.shared.model.ScheduleType
 import com.medremind.shared.model.WearCancelAlertPayload
@@ -12,6 +13,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.DayOfWeek
@@ -159,5 +161,34 @@ class ScheduleCalculatorTest {
 
         val cancel = WearCancelAlertPayload(doseKey = "1_2_3", isTest = false)
         assertEquals(cancel, WearJson.decodeCancelAlert(WearJson.encodeCancelAlert(cancel)))
+    }
+
+    @Test
+    fun wearPayloadValidation_rejectsInvalidIdsActionsAndOversizedPayloads() {
+        assertTrue(WearDoseActionRequest(1L, 2L, 1000L, WearPaths.ACTION_TAKE).isValid())
+        assertFalse(WearDoseActionRequest(0L, 2L, 1000L, WearPaths.ACTION_TAKE).isValid())
+        assertFalse(WearDoseActionRequest(1L, -1L, 1000L, WearPaths.ACTION_TAKE).isValid())
+        assertFalse(WearDoseActionRequest(1L, 2L, 1000L, "DROP_TABLE").isValid())
+
+        val validTestAlert = WearDoseAlertPayload(
+            doseKey = "test_watch_alert",
+            medicationId = 0L,
+            scheduleId = 0L,
+            medicationName = "MedRemind Test",
+            scheduledTimeMillis = 1000L,
+            scheduledTimeFormatted = "Now",
+            isTest = true
+        )
+        assertTrue(validTestAlert.isValid())
+
+        val invalidNonTestAlert = validTestAlert.copy(isTest = false)
+        assertFalse(invalidNonTestAlert.isValid())
+
+        assertFalse(WearCancelAlertPayload(doseKey = "").isValid())
+
+        val oversizedBytes = ByteArray(WearPaths.MAX_WEAR_PAYLOAD_BYTES + 1) { ' '.code.toByte() }
+        assertThrows(IllegalArgumentException::class.java) {
+            WearJson.decodeActionRequest(oversizedBytes)
+        }
     }
 }
